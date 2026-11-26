@@ -1,0 +1,19 @@
+{
+  "name": "daking-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DAKING AI chat application",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
+    "mammoth": "^1.9.0",
+    "multer": "^2.0.2",
+    "pdf-parse": "^1.1.1"
+  }
+}

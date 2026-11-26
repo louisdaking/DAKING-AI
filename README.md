@@ -1,1 +1,45 @@
-# DAKING-AI
+# DAKING AI
+
+DAKING AI is a responsive chat application with server-side Gemini chat and image generation, file attachments, and project/document analysis.
+
+## Run locally
+
+Requirements: Node.js 18 or newer.
+
+```sh
+npm install
+cp .env.example .env
+```
+
+Set `GEMINI_API_KEY` in `.env`, then run:
+
+```sh
+npm start
+```
+
+Open [http://localhost:3000](http://localhost:3000). Do not put API keys in browser code or commit `.env`.
+
+## Configuration
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes | — | Google AI Studio API key. Required for chat and image generation. |
+| `GEMINI_CHAT_MODEL` | No | `gemini-3.6-flash` | Gemini model used for chat and project analysis. |
+| `GEMINI_IMAGE_MODEL` | No | `gemini-nano-banana-2.1` | Gemini model with image-generation support. |
+| `PORT` | No | `3000` | HTTP port. |
+
+Image generation uses Gemini's Interactions API; chat and project analysis use the Gemini generateContent API. Both require an active Gemini API key and a Google AI Studio project with the relevant API enabled. Requests are made only from the server; missing configuration and provider errors are reported in the chat.
+
+## Attachments and privacy
+
+The chat accepts up to 10 files per message, 8 MB per file and 20 MB combined. ZIP project files are inspected without extracting them to disk; common source/configuration files are included as project context, while dependency/build folders and environment/private-key files are excluded. PDF, DOCX and text/source files are extracted for analysis. PNG, JPEG and WebP image contents can be included in the model request. Likely secrets in extracted text are redacted before sending it to Gemini.
+
+Upload processing is in memory. Project/document context remains in the current browser conversation and is sent to the configured Gemini service for answers. Starting a new chat clears that context. Do not upload confidential material unless you are comfortable sending it to your configured AI provider.
+
+## Tests
+
+```sh
+npm test
+```
+
+Tests exercise upload parsing and server request validation without requiring an API key. Live AI and image-generation tests require a configured Gemini API key and may incur provider charges.

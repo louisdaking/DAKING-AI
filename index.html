@@ -47,18 +47,19 @@
     <div class="status" id="status"></div>
 
     <form id="chatForm" class="input-area">
-
-      <textarea
-        id="userInput"
-        placeholder="Message DAKING AI..."
-        rows="1"
-        required
-      ></textarea>
-
-      <button id="sendButton" type="submit" aria-label="Send">
-        ↑
-      </button>
-
+      <div id="attachmentList" class="attachment-list" aria-live="polite" hidden></div>
+      <div class="composer-row">
+        <button id="attachButton" class="attach-button" type="button" aria-label="Attach files" title="Attach files">＋</button>
+        <input id="fileInput" type="file" multiple hidden
+          accept=".zip,.pdf,.docx,.txt,.md,.html,.htm,.css,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.csv,.sql,.py,.java,.go,.rs,.php,.rb,.sh,.bat,.vue,.svelte,.scss,.sass,.less,.svg,.png,.jpg,.jpeg,.webp">
+        <textarea
+          id="userInput"
+          placeholder="Message DAKING AI..."
+          rows="1"
+          aria-label="Message DAKING AI"
+        ></textarea>
+        <button id="sendButton" type="submit" aria-label="Send">↑</button>
+      </div>
     </form>
 
     <footer>
@@ -67,6 +68,7 @@
 
   </main>
 
+  <script src="/vendor/highlight.min.js"></script>
   <script src="script.js"></script>
 
 </body>
