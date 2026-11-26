@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+
+  <title>DAKING AI</title>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <main class="app">
+
+    <header class="header">
+      <div class="brand">
+        <div class="logo">✦</div>
+        <div>
+          <h2>DAKING AI</h2>
+          <small>yakozwe na Louis Daking</small>
+        </div>
+      </div>
+
+      <button id="newChat" class="new-chat">
+        + ikiyago gishasha
+      </button>
+    </header>
+
+    <section id="messages" class="messages">
+
+      <div class="welcome" id="welcome">
+        <div class="welcome-icon">✦</div>
+        <h1>How can I help you today?</h1>
+        <p>Ask me anything. Let's explore together.</p>
+
+        <div class="chips">
+          <button type="button" class="chip">Explain JavaScript to me</button>
+          <button type="button" class="chip">Umbwire ibijanye na Burundi</button>
+          <button type="button" class="chip">Help me fix my code</button>
+          <button type="button" class="chip">Aide-moi en français</button>
+        </div>
+      </div>
+
+    </section>
+
+    <div class="status" id="status"></div>
+
+    <form id="chatForm" class="input-area">
+
+      <textarea
+        id="userInput"
+        placeholder="Message DAKING AI..."
+        rows="1"
+        required
+      ></textarea>
+
+      <button id="sendButton" type="submit" aria-label="Send">
+        ↑
+      </button>
+
+    </form>
+
+    <footer>
+      DAKING AI ISHOBORA KWIHENDA. Check important information.
+    </footer>
+
+  </main>
+
+  <script src="script.js"></script>
+
+</body>
+</html>
