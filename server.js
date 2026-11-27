@@ -53,9 +53,8 @@ app.use(express.json({ limit: "16mb" }));
 app.get("/vendor/highlight.min.js", (req, res) => {
   res.sendFile(path.join(path.dirname(require.resolve("highlight.js")), "common.js"));
 });
-app.get("/", (req, res) => res.sendFile(path.join(__dirname, "index.html")));
-app.get("/style.css", (req, res) => res.sendFile(path.join(__dirname, "style.css")));
-app.get("/script.js", (req, res) => res.sendFile(path.join(__dirname, "script.js")));
+// Website files live in /public (Vercel serves them itself; this line is for local use)
+app.use(express.static(path.join(__dirname, "public")));
 
 const BASE_SYSTEM_PROMPT = `IDENTITY
 You are DAKING AI, a friendly, intelligent assistant created by Louis Daking (Louis Nshimirimana). Support English, French and pure, natural Kirundi (not Kinyarwanda). Be accurate, respectful and honest; do not invent facts or claim actions you did not perform.
@@ -463,4 +462,9 @@ if (require.main === module) {
   app.listen(PORT, () => console.log(`DAKING AI is listening on http://localhost:${PORT}`));
 }
 
-module.exports = { app, extractZip, processFile, redactSecrets };
+// Vercel needs the Express app itself as the default export
+module.exports = app;
+module.exports.app = app;
+module.exports.extractZip = extractZip;
+module.exports.processFile = processFile;
+module.exports.redactSecrets = redactSecrets;
