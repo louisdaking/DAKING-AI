@@ -4,12 +4,15 @@ let projectContext = "";
 let typingEl = null;
 let sending = false;
 let contextImages = [];
+let imageMode = false;
+let pendingUserMessage = null;
 
 const messages = document.getElementById("messages");
 const form = document.getElementById("chatForm");
 const input = document.getElementById("userInput");
 const sendButton = document.getElementById("sendButton");
 const attachButton = document.getElementById("attachButton");
+const imageButton = document.getElementById("imageButton");
 const fileInput = document.getElementById("fileInput");
 const attachmentList = document.getElementById("attachmentList");
 const status = document.getElementById("status");
@@ -341,10 +344,10 @@ async function submitMessage(text, files) {
 
   const prompt = text.trim() || "Please analyze the attached file(s), explain what they contain, and answer using their actual contents.";
   const fileNames = uploadedFiles.map(file => file.name);
-  addMessage(prompt, "user", fileNames);
+  pendingUserMessage = addMessage(prompt, "user", fileNames);
   conversation.push({ role: "user", parts: [{ text: prompt }] });
 
-  if (isImageRequest(prompt)) {
+  if (imageMode || isImageRequest(prompt)) {
     showStatus("Generating image…");
     showTyping("Generating image…");
     const result = await readJsonResponse(await fetch("/api/images", {
@@ -356,6 +359,7 @@ async function submitMessage(text, files) {
     addImageResult(result.image, result.caption);
     conversation.push({ role: "model", parts: [{ text: result.caption || "Image generated and shown in the conversation." }] });
     contextImages = result.image.data.length <= 8_000_000 ? [result.image] : [];
+    pendingUserMessage = null;
     return;
   }
 
@@ -369,6 +373,7 @@ async function submitMessage(text, files) {
   conversation.push({ role: "model", parts: [{ text: result.answer }] });
   hideTyping();
   addMessage(result.answer, "bot");
+  pendingUserMessage = null;
 }
 
 document.querySelectorAll(".chip").forEach(chip => {
@@ -379,6 +384,13 @@ document.querySelectorAll(".chip").forEach(chip => {
 });
 
 attachButton.addEventListener("click", () => fileInput.click());
+imageButton.addEventListener("click", () => {
+  imageMode = !imageMode;
+  imageButton.classList.toggle("active", imageMode);
+  imageButton.setAttribute("aria-pressed", String(imageMode));
+  showStatus(imageMode ? "Image generation mode is on. Describe the image you want." : "");
+  input.focus();
+});
 fileInput.addEventListener("change", () => addFiles([...fileInput.files]));
 
 form.addEventListener("submit", async event => {
@@ -387,10 +399,16 @@ form.addEventListener("submit", async event => {
   const text = input.value;
   const files = [...pendingFiles];
   if (!text.trim() && !files.length) return;
+  if (imageMode && !text.trim()) {
+    showStatus("Describe the image you want to generate.", true);
+    input.focus();
+    return;
+  }
 
   sending = true;
   sendButton.disabled = true;
   attachButton.disabled = true;
+  imageButton.disabled = true;
   newChatButton.disabled = true;
   input.disabled = true;
   renderAttachments();
@@ -404,13 +422,22 @@ form.addEventListener("submit", async event => {
   } catch (error) {
     hideTyping();
     showStatus(error.message || "The request failed. Please try again.", true);
-    if (conversation.at(-1)?.role === "user") conversation.pop();
+    if (pendingUserMessage) {
+      pendingUserMessage.remove();
+      pendingUserMessage = null;
+      if (conversation.at(-1)?.role === "user") conversation.pop();
+      if (welcome && !messages.querySelector(".message")) welcome.style.display = "block";
+    }
   } finally {
     sending = false;
     sendButton.disabled = false;
     attachButton.disabled = false;
+    imageButton.disabled = false;
     newChatButton.disabled = false;
     input.disabled = false;
+    imageMode = false;
+    imageButton.classList.remove("active");
+    imageButton.setAttribute("aria-pressed", "false");
     renderAttachments();
     input.focus();
   }
@@ -432,6 +459,10 @@ document.getElementById("newChat").addEventListener("click", () => {
   conversation.length = 0;
   projectContext = "";
   contextImages = [];
+  imageMode = false;
+  imageButton.classList.remove("active");
+  imageButton.setAttribute("aria-pressed", "false");
+  pendingUserMessage = null;
   pendingFiles.length = 0;
   messages.replaceChildren();
   if (welcome) {

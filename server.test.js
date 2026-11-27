@@ -51,6 +51,24 @@ test("inspects project ZIPs and excludes dependencies and environment secrets", 
   assert.doesNotMatch(result.content, /never-send-this|node_modules/);
 });
 
+test("bounds ZIP decompression even when archive size metadata is understated", async () => {
+  const zip = new JSZip();
+  zip.file("src/oversized.js", "x".repeat(5 * 1024 * 1024 + 128));
+  const buffer = await zip.generateAsync({
+    type: "nodebuffer",
+    compression: "DEFLATE",
+    compressionOptions: { level: 9 }
+  });
+
+  for (let offset = 0; offset < buffer.length - 4; offset += 1) {
+    const signature = buffer.readUInt32LE(offset);
+    if (signature === 0x04034b50) buffer.writeUInt32LE(1, offset + 22);
+    if (signature === 0x02014b50) buffer.writeUInt32LE(1, offset + 24);
+  }
+
+  await assert.rejects(extractZip(buffer), /expands beyond safe processing limits/);
+});
+
 test("upload endpoint analyzes multiple attachments in one request", async () => {
   const zip = new JSZip();
   zip.file("src/index.js", "export const answer = 42;");
@@ -87,7 +105,11 @@ test("rejects malformed PDFs with a clear upload error", async () => {
 test("serves the chat and syntax highlighter without exposing project files", async () => {
   const page = await fetch(`${baseUrl}/`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /DAKING AI/);
+  const html = await page.text();
+  assert.match(html, /DAKING AI/);
+  assert.match(html, /id="imageButton"/);
+  assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  assert.equal(page.headers.get("x-content-type-options"), "nosniff");
   const highlighter = await fetch(`${baseUrl}/vendor/highlight.min.js`);
   assert.equal(highlighter.status, 200);
   assert.match(highlighter.headers.get("content-type"), /javascript/);
@@ -131,4 +153,18 @@ test("AI endpoints clearly report missing server credentials", async () => {
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previousKey;
   }
+});
+
+test("API routes limit repeated requests from the same client", async () => {
+  const responses = [];
+  for (let index = 0; index < 35; index += 1) {
+    responses.push(await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    }));
+  }
+  const limited = responses.find(response => response.status === 429);
+  assert.ok(limited);
+  assert.match(limited.headers.get("retry-after"), /^\d+$/);
 });

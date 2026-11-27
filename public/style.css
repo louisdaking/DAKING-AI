@@ -368,6 +368,25 @@ button { cursor: pointer; font-family: inherit; }
 .attach-button:hover { color: var(--text); background: var(--user-bubble); }
 .attach-button:disabled { opacity: .4; cursor: not-allowed; }
 
+.image-button {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.image-button:hover, .image-button.active {
+  color: var(--accent);
+  background: var(--user-bubble);
+}
+
+.image-button:disabled { opacity: .4; cursor: not-allowed; }
+
 .attachment-list {
   display: flex;
   flex-wrap: wrap;

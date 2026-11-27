@@ -15,8 +15,13 @@ const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAX_CONTEXT_CHARS = 120_000;
 const MAX_ZIP_ENTRIES = 200;
 const MAX_ZIP_TEXT_BYTES = 5 * 1024 * 1024;
+const MAX_DOCX_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT_TOKENS = 32_768;
 const MAX_CONTINUATIONS = 12;
+const API_RATE_LIMIT = 30;
+const API_RATE_WINDOW_MS = 60_000;
+const MAX_RATE_LIMIT_CLIENTS = 10_000;
+const apiRequestBuckets = new Map();
 
 const allowedExtensions = new Set([
   ".zip", ".pdf", ".docx", ".txt", ".md", ".html", ".htm", ".css",
@@ -49,12 +54,51 @@ const upload = multer({
   }
 });
 
+app.use((req, res, next) => {
+  res.set({
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY"
+  });
+  next();
+});
+app.use("/api", limitApiRequests);
 app.use(express.json({ limit: "16mb" }));
 app.get("/vendor/highlight.min.js", (req, res) => {
   res.sendFile(path.join(path.dirname(require.resolve("highlight.js")), "common.js"));
 });
 // Website files live in /public (Vercel serves them itself; this line is for local use)
 app.use(express.static(path.join(__dirname, "public")));
+
+function limitApiRequests(req, res, next) {
+  const now = Date.now();
+  let bucket = apiRequestBuckets.get(req.ip);
+  if (bucket?.resetAt <= now) {
+    apiRequestBuckets.delete(req.ip);
+    bucket = undefined;
+  }
+
+  if (!bucket) {
+    if (apiRequestBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+      for (const [ip, entry] of apiRequestBuckets) {
+        if (entry.resetAt <= now) apiRequestBuckets.delete(ip);
+      }
+      if (apiRequestBuckets.size >= MAX_RATE_LIMIT_CLIENTS) {
+        return res.status(503).json({ error: "The service is temporarily busy. Try again shortly." });
+      }
+    }
+    bucket = { count: 0, resetAt: now + API_RATE_WINDOW_MS };
+    apiRequestBuckets.set(req.ip, bucket);
+  }
+
+  if (bucket.count >= API_RATE_LIMIT) {
+    res.set("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000)));
+    return res.status(429).json({ error: "Too many requests. Wait a minute and try again." });
+  }
+  bucket.count += 1;
+  next();
+}
 
 const BASE_SYSTEM_PROMPT = `IDENTITY
 You are DAKING AI, a friendly, intelligent assistant created by Louis Daking (Louis Nshimirimana). Support English, French and pure, natural Kirundi (not Kinyarwanda). Be accurate, respectful and honest; do not invent facts or claim actions you did not perform.
@@ -127,7 +171,7 @@ async function extractZip(buffer) {
     if (!textExtensions.has(extension) || declaredBytes > MAX_ZIP_TEXT_BYTES ||
         totalTextBytes + declaredBytes > MAX_ZIP_TEXT_BYTES) continue;
 
-    const fileBuffer = await entry.async("nodebuffer");
+    const fileBuffer = await readZipEntry(entry, MAX_ZIP_TEXT_BYTES - totalTextBytes);
     if (!isTextBuffer(fileBuffer)) continue;
     totalTextBytes += fileBuffer.length;
     const content = redactSecrets(fileBuffer.toString("utf8"));
@@ -142,6 +186,44 @@ async function extractZip(buffer) {
   };
 }
 
+function readZipEntry(entry, maxBytes, collect = true) {
+  const stream = entry.internalStream("nodebuffer");
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = error => {
+      if (settled) return;
+      settled = true;
+      stream.pause();
+      reject(error);
+    };
+
+    stream
+      .on("data", chunk => {
+        size += chunk.length;
+        if (size > maxBytes) {
+          const error = new Error("An archive entry expands beyond safe processing limits.");
+          error.status = 413;
+          fail(error);
+          return;
+        }
+        if (collect) chunks.push(chunk);
+      })
+      .on("error", () => {
+        const error = new Error("An archive entry is corrupted or unreadable.");
+        error.status = 400;
+        fail(error);
+      })
+      .on("end", () => {
+        if (settled) return;
+        settled = true;
+        resolve(collect ? Buffer.concat(chunks, size) : size);
+      })
+      .resume();
+  });
+}
+
 async function validateDocxArchive(buffer) {
   let archive;
   try {
@@ -152,14 +234,19 @@ async function validateDocxArchive(buffer) {
     throw error;
   }
   const entries = Object.values(archive.files);
-  const uncompressedBytes = entries.reduce(
+  const declaredBytes = entries.reduce(
     (total, entry) => total + (entry._data?.uncompressedSize || 0),
     0
   );
-  if (entries.length > 1000 || uncompressedBytes > 20 * 1024 * 1024) {
+  if (entries.length > 1000 || declaredBytes > MAX_DOCX_UNCOMPRESSED_BYTES) {
     const error = new Error("The DOCX archive exceeds safe processing limits.");
     error.status = 413;
     throw error;
+  }
+  let uncompressedBytes = 0;
+  for (const entry of entries) {
+    if (entry.dir) continue;
+    uncompressedBytes += await readZipEntry(entry, MAX_DOCX_UNCOMPRESSED_BYTES - uncompressedBytes, false);
   }
 }
 

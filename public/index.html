@@ -44,12 +44,13 @@
 
     </section>
 
-    <div class="status" id="status"></div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
 
     <form id="chatForm" class="input-area">
       <div id="attachmentList" class="attachment-list" aria-live="polite" hidden></div>
       <div class="composer-row">
         <button id="attachButton" class="attach-button" type="button" aria-label="Attach files" title="Attach files">＋</button>
+        <button id="imageButton" class="image-button" type="button" aria-label="Toggle image generation mode" aria-pressed="false" title="Generate an image">▧</button>
         <input id="fileInput" type="file" multiple hidden
           accept=".zip,.pdf,.docx,.txt,.md,.html,.htm,.css,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.jsonc,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.csv,.sql,.py,.java,.go,.rs,.php,.rb,.sh,.bat,.vue,.svelte,.scss,.sass,.less,.svg,.png,.jpg,.jpeg,.webp">
         <textarea

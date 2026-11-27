@@ -32,9 +32,9 @@ Image generation uses Gemini's Interactions API; chat and project analysis use t
 
 ## Attachments and privacy
 
-The chat accepts up to 10 files per message, 8 MB per file and 20 MB combined. ZIP project files are inspected without extracting them to disk; common source/configuration files are included as project context, while dependency/build folders and environment/private-key files are excluded. PDF, DOCX and text/source files are extracted for analysis. PNG, JPEG and WebP image contents can be included in the model request. Likely secrets in extracted text are redacted before sending it to Gemini.
+The chat accepts up to 10 files per message, 8 MB per file and 20 MB combined. ZIP project files are inspected without extracting them to disk, and decompressed content is bounded even when archive metadata is misleading. Common source/configuration files are included as project context, while dependency/build folders and environment/private-key files are excluded. PDF, DOCX and text/source files are extracted for analysis. PNG, JPEG and WebP image contents can be included in the model request. Likely secrets in extracted text are redacted before sending it to Gemini.
 
-Upload processing is in memory. Project/document context remains in the current browser conversation and is sent to the configured Gemini service for answers. Starting a new chat clears that context. Do not upload confidential material unless you are comfortable sending it to your configured AI provider.
+Upload processing is in memory. Project/document context remains in the current browser conversation and is sent to the configured Gemini service for answers. Starting a new chat clears that context. The image button in the composer explicitly toggles image-generation mode; natural-language image requests are also detected. API routes are limited to 30 requests per client IP per minute and return security headers. This in-memory limit is per server process, so deployments with multiple instances should additionally enforce limits at their edge/proxy. Do not upload confidential material unless you are comfortable sending it to your configured AI provider.
 
 ## Tests
 
