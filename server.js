@@ -477,6 +477,28 @@ app.post("/api/upload", (req, res, next) => {
   }
 });
 
+// ---- Gemini <-> the artist (Cloudflare Workers AI) --------------------------------------------
+// Gemini cannot make pictures. It has a friend who can. Gemini is the creative director: it talks with the user,
+// improves the idea and writes the brief as [[DRAW: ...]]. The server hands that brief to the artist and returns both.
+const ARTIST_PROMPT = `PICTURES: YOUR FRIEND THE ARTIST
+You cannot create or edit images yourself. But you have a friend, an AI artist, who can draw a picture from a written brief and can edit a photo the user attached (keeping the same face). You are the creative director: you talk with the user, improve their idea, and write the brief for your friend.
+- When the user wants a picture, or wants their attached photo edited or enhanced (outfit, hair, background, light...), reply with ONE short friendly sentence in the user's language, then on its own last line the tag [[DRAW: <brief>]].
+- The brief is in English, 25 to 70 words: subject, setting, style, lighting, composition, mood. Improve the user's idea with tasteful details but keep everything they asked for. For a photo edit say exactly what to change, and state that the same person, face, skin tone, age and identity stay unchanged and the result looks like a natural real photo.
+- If the user wants to edit "my photo" but no photo is attached, ask them to attach it with the paperclip button. Do not use the tag.
+- If the idea is too vague to make something good (for example just "draw something"), ask ONE short question with 2 or 3 ideas and do not use the tag.
+- Never use the tag for nudity, sexual content, real public figures, or hateful or violent images: decline kindly and offer a safe alternative.
+- Never say you cannot generate images; say your friend the artist will do it. Never explain the tag to the user.`;
+const DRAW_TAG = /\[\[\s*DRAW\s*:\s*([\s\S]{3,1800}?)\]\]/i;
+
+function cleanPhoto(input) {
+  if (input === undefined || input === null) return null;
+  const ok = typeof input === "object" && /^image\/(jpeg|png|webp)$/.test(input.mimeType) &&
+    typeof input.data === "string" && input.data.length <= 700_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(input.data);
+  if (!ok) return false;
+  const clamp = value => Math.min(512, Math.max(256, Math.round((Number(value) || 512) / 16) * 16));
+  return { mimeType: input.mimeType, data: input.data, width: clamp(input.width), height: clamp(input.height) };
+}
+
 app.post("/api/chat", async (req, res, next) => {
   try {
     const { contents, projectContext = "" } = req.body || {};
@@ -484,9 +506,43 @@ app.post("/api/chat", async (req, res, next) => {
     if (typeof projectContext !== "string" || projectContext.length > MAX_CONTEXT_CHARS) {
       return res.status(400).json({ error: "Project context is too large. Remove some attachments and try again." });
     }
-    const appContext = isPartner(req) && typeof req.body?.appContext === "string" ? req.body.appContext.slice(0, 4000) : "";
-    const answer = await generateLongResponse(contents.slice(-24), projectContext, appContext);
-    res.json({ answer });
+    let appContext = isPartner(req) && typeof req.body?.appContext === "string" ? req.body.appContext.slice(0, 4000) : "";
+    const artist = req.body?.artist === true;
+    let photo = null;
+    let turns = contents.slice(-24);
+    if (artist) {
+      photo = cleanPhoto(req.body?.photo);
+      if (photo === false) return res.status(400).json({ error: "The photo is not valid or too large. Use a normal JPG/PNG photo." });
+      appContext = `${appContext}\n\n${ARTIST_PROMPT}` +
+        (req.body?.allowDraw === false ? "\nYour friend the artist is resting for today: do NOT use the tag. Tell the user kindly to come back tomorrow." : "");
+      // work on a copy of the last user turn: say what the app knows, and let Gemini SEE the attached photo
+      const last = turns.length - 1;
+      if (last >= 0 && turns[last].role === "user") {
+        const notes = [];
+        if (photo) notes.push("The user attached a photo to edit (you can see it).");
+        if (req.body?.wantsPicture === true) notes.push("The user tapped the picture button: they want a picture.");
+        turns = turns.slice();
+        turns[last] = { ...turns[last], parts: [
+          ...turns[last].parts,
+          ...(notes.length ? [{ text: `\n\n[App note: ${notes.join(" ")}]` }] : []),
+          ...(photo ? [{ inlineData: { mimeType: photo.mimeType, data: photo.data } }] : [])
+        ] };
+      }
+    }
+    const answer = await generateLongResponse(turns, projectContext, appContext);
+    const tag = artist ? DRAW_TAG.exec(answer) : null;
+    if (!tag) return res.json({ answer: artist ? answer.replace(/\[\[\s*DRAW[\s\S]*$/i, "").trim() || answer : answer });
+
+    // the director wrote a brief: hand it to the artist
+    const words = answer.replace(DRAW_TAG, "").trim();
+    try {
+      const data = await callCloudflareImage(tag[1].trim().slice(0, 2000), photo || null);
+      if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error("no image");
+      res.json({ answer: words || "Here you go ✨", image: { mimeType: detectImageMime(data), data }, brief: tag[1].trim() });
+    } catch (error) {
+      console.error("Artist failed:", error.message);
+      res.json({ answer: `${words}\n\n(My friend the artist could not finish this one: ${error.status === 429 ? "the free daily limit is used up" : "please try again in a moment"} 💗)`.trim(), drawError: true });
+    }
   } catch (error) {
     next(error);
   }

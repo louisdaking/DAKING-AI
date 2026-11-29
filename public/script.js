@@ -347,32 +347,24 @@ async function submitMessage(text, files) {
   pendingUserMessage = addMessage(prompt, "user", fileNames);
   conversation.push({ role: "user", parts: [{ text: prompt }] });
 
-  if (imageMode || isImageRequest(prompt)) {
-    showStatus("Generating image…");
-    showTyping("Generating image…");
-    const result = await readJsonResponse(await fetch("/api/images", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt })
-    }));
-    hideTyping();
-    addImageResult(result.image, result.caption);
-    conversation.push({ role: "model", parts: [{ text: result.caption || "Image generated and shown in the conversation." }] });
-    contextImages = result.image.data.length <= 8_000_000 ? [result.image] : [];
-    pendingUserMessage = null;
-    return;
-  }
-
-  showStatus("");
-  showTyping();
+  // Gemini decides if a picture is wanted. It improves the idea, writes the brief and sends it to its friend the artist.
+  const maybePicture = imageMode || isImageRequest(prompt);
+  showStatus(maybePicture ? "Gemini is briefing the artist…" : "");
+  showTyping(maybePicture ? "Drawing…" : undefined);
   const result = await readJsonResponse(await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: currentConversationContents(), projectContext })
+    body: JSON.stringify({ contents: currentConversationContents(), projectContext, artist: true, wantsPicture: imageMode })
   }));
   conversation.push({ role: "model", parts: [{ text: result.answer }] });
   hideTyping();
-  addMessage(result.answer, "bot");
+  showStatus("");
+  if (result.image) {
+    addImageResult(result.image, result.answer);
+    contextImages = result.image.data.length <= 8_000_000 ? [result.image] : [];
+  } else {
+    addMessage(result.answer, "bot");
+  }
   pendingUserMessage = null;
 }
 
