@@ -492,55 +492,56 @@ app.post("/api/chat", async (req, res, next) => {
   }
 });
 
-async function callGeminiImage(model, prompt) {
-  if (!process.env.GEMINI_API_KEY) {
-    const error = new Error("AI services are not configured. Set GEMINI_API_KEY on the server.");
+async function callCloudflareImage(prompt) {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !token) {
+    const error = new Error("Image generation is not configured. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the server.");
     error.status = 503;
     throw error;
   }
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": process.env.GEMINI_API_KEY,
-      "Api-Revision": "2026-05-20"
-    },
-    body: JSON.stringify({
-      model,
-      input: [{ type: "text", text: prompt }]
-    }),
-    signal: AbortSignal.timeout(120_000)
-  });
+  const model = process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ prompt, steps: 4 }),
+      signal: AbortSignal.timeout(120_000)
+    }
+  );
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw geminiError(data, response);
-  return data.interaction || data;
+  if (!response.ok || data.success === false) {
+    const detail = data.errors?.[0]?.message || `Cloudflare returned HTTP ${response.status}.`;
+    const error = new Error(response.status === 429 || /neuron|limit|quota/i.test(detail)
+      ? "The free daily image limit has been reached. It resets at 00:00 UTC."
+      : `Image service error: ${detail}`);
+    error.status = response.status === 429 ? 429 : 502;
+    throw error;
+  }
+  return data.result?.image;
+}
+
+function detectImageMime(base64) {
+  const head = Buffer.from(base64.slice(0, 16), "base64");
+  if (head[0] === 0x89 && head[1] === 0x50) return "image/png";
+  if (head[0] === 0x52 && head[1] === 0x49) return "image/webp";
+  return "image/jpeg";
 }
 
 app.post("/api/images", async (req, res, next) => {
   try {
     const prompt = req.body?.prompt;
-    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 4000) {
-      return res.status(400).json({ error: "Enter an image prompt of up to 4,000 characters." });
+    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 2048) {
+      return res.status(400).json({ error: "Enter an image prompt of up to 2,048 characters." });
     }
-    const interaction = await callGeminiImage(
-      process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1",
-      prompt.trim()
-    );
-    const image = interaction.output_image;
-    if (!image?.data || !/^image\/(png|jpeg|webp)$/.test(image.mime_type || "image/png") ||
-        !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)) {
-      const error = new Error("The image service returned no image. Check that the selected model supports image generation.");
+    const data = await callCloudflareImage(prompt.trim());
+    if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+      const error = new Error("The image service returned no image. Try rephrasing the prompt.");
       error.status = 502;
       throw error;
     }
-    res.json({
-      image: { mimeType: image.mime_type || "image/png", data: image.data },
-      caption: (Array.isArray(interaction.output) ? interaction.output : [])
-        .filter(part => part.type === "text")
-        .map(part => part.text)
-        .join("\n")
-        .slice(0, 2000)
-    });
+    res.json({ image: { mimeType: detectImageMime(data), data }, caption: "" });
   } catch (error) {
     next(error);
   }

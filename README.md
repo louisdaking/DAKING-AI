@@ -1,6 +1,6 @@
 # DAKING AI
 
-DAKING AI is a responsive chat application with server-side Gemini chat and image generation, file attachments, and project/document analysis.
+DAKING AI is a responsive chat application with server-side Gemini chat and Cloudflare Workers AI image generation, file attachments, and project/document analysis.
 
 ## Run locally
 
@@ -25,10 +25,12 @@ Open [http://localhost:3000](http://localhost:3000). Do not put API keys in brow
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Yes | — | Google AI Studio API key. Required for chat and image generation. |
 | `GEMINI_CHAT_MODEL` | No | `gemini-3.6-flash` | Gemini model used for chat and project analysis. |
-| `GEMINI_IMAGE_MODEL` | No | `gemini-nano-banana-2.1` | Gemini model with image-generation support. |
+| `CLOUDFLARE_ACCOUNT_ID` | For images | — | Cloudflare account ID. |
+| `CLOUDFLARE_API_TOKEN` | For images | — | API token with Workers AI permission. |
+| `CLOUDFLARE_IMAGE_MODEL` | No | `@cf/black-forest-labs/flux-1-schnell` | Workers AI text-to-image model. |
 | `PORT` | No | `3000` | HTTP port. |
 
-Image generation uses Gemini's Interactions API; chat and project analysis use the Gemini generateContent API. Both require an active Gemini API key and a Google AI Studio project with the relevant API enabled. Requests are made only from the server; missing configuration and provider errors are reported in the chat.
+Image generation uses Cloudflare Workers AI (FLUX.1 schnell, free up to 10,000 neurons/day, roughly 200+ images); chat and project analysis use the Gemini generateContent API. Both require an active Gemini API key and a Google AI Studio project with the relevant API enabled. Requests are made only from the server; missing configuration and provider errors are reported in the chat.
 
 ## Attachments and privacy
 
@@ -42,4 +44,4 @@ Upload processing is in memory. Project/document context remains in the current 
 npm test
 ```
 
-Tests exercise upload parsing and server request validation without requiring an API key. Live AI and image-generation tests require a configured Gemini API key and may incur provider charges.
+Tests exercise upload parsing and server request validation without requiring an API key. Live AI tests require configured provider keys.
