@@ -492,7 +492,7 @@ app.post("/api/chat", async (req, res, next) => {
   }
 });
 
-async function callCloudflareImage(prompt) {
+async function callCloudflareImage(prompt, source) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!accountId || !token) {
@@ -500,15 +500,25 @@ async function callCloudflareImage(prompt) {
     error.status = 503;
     throw error;
   }
-  const model = process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
+  // Editing a photo (enhance, change outfit, background...) needs a model that accepts a reference image.
+  const model = source
+    ? process.env.CLOUDFLARE_EDIT_MODEL || "@cf/black-forest-labs/flux-2-dev"
+    : process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
+  let headers = { Authorization: `Bearer ${token}` }, body;
+  if (source) {
+    const form = new FormData();
+    form.append("prompt", prompt);
+    form.append("input_image_0", new Blob([Buffer.from(source.data, "base64")], { type: source.mimeType }), "photo.jpg");
+    form.append("width", String(source.width));
+    form.append("height", String(source.height));
+    body = form;   // fetch sets the multipart boundary itself
+  } else {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify({ prompt, steps: 4 });
+  }
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ prompt, steps: 4 }),
-      signal: AbortSignal.timeout(120_000)
-    }
+    { method: "POST", headers, body, signal: AbortSignal.timeout(120_000) }
   );
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.success === false) {
@@ -535,7 +545,17 @@ app.post("/api/images", async (req, res, next) => {
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 2048) {
       return res.status(400).json({ error: "Enter an image prompt of up to 2,048 characters." });
     }
-    const data = await callCloudflareImage(prompt.trim());
+    // optional: a photo to edit. The app already shrinks it to at most 512 px; we re-check everything here.
+    let source = null;
+    const input = req.body?.image;
+    if (input !== undefined && input !== null) {
+      const ok = typeof input === "object" && /^image\/(jpeg|png|webp)$/.test(input.mimeType) &&
+        typeof input.data === "string" && input.data.length <= 700_000 && /^[A-Za-z0-9+/]+={0,2}$/.test(input.data);
+      if (!ok) return res.status(400).json({ error: "The photo is not valid or too large. Use a normal JPG/PNG photo." });
+      const clamp = value => Math.min(512, Math.max(256, Math.round((Number(value) || 512) / 16) * 16));
+      source = { mimeType: input.mimeType, data: input.data, width: clamp(input.width), height: clamp(input.height) };
+    }
+    const data = await callCloudflareImage(prompt.trim(), source);
     if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
       const error = new Error("The image service returned no image. Try rephrasing the prompt.");
       error.status = 502;

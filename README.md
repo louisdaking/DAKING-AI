@@ -27,6 +27,7 @@ Open [http://localhost:3000](http://localhost:3000). Do not put API keys in brow
 | `GEMINI_CHAT_MODEL` | No | `gemini-3.6-flash` | Gemini model used for chat and project analysis. |
 | `CLOUDFLARE_ACCOUNT_ID` | For images | — | Cloudflare account ID. |
 | `CLOUDFLARE_API_TOKEN` | For images | — | API token with Workers AI permission. |
+| `CLOUDFLARE_EDIT_MODEL` | No | `@cf/black-forest-labs/flux-2-dev` | Model used when `/api/images` also receives `image` (photo editing). |
 | `CLOUDFLARE_IMAGE_MODEL` | No | `@cf/black-forest-labs/flux-1-schnell` | Workers AI text-to-image model. |
 | `PORT` | No | `3000` | HTTP port. |
 
