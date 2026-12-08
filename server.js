@@ -336,8 +336,18 @@ function geminiError(data, response) {
   return error;
 }
 
-async function callGemini(model, payload) {
-  if (!process.env.GEMINI_API_KEY) {
+// Several keys (from DIFFERENT Google projects, or one paid key) can be set in GEMINI_API_KEYS="key1,key2,key3" (GEMINI_API_KEY is still read).
+// A key that returns "quota used up" (429) is skipped for a minute, so the next call goes straight to a key that works.
+function geminiKeys() {
+  return [...new Set([
+    ...String(process.env.GEMINI_API_KEYS || "").split(","),
+    process.env.GEMINI_API_KEY || ""
+  ].map(key => key.trim()).filter(Boolean))];
+}
+const coolDown = new Map(); // "key|model" -> time until it is tried again
+
+async function callGemini(model, payload, apiKey = geminiKeys()[0]) {
+  if (!apiKey) {
     const error = new Error("AI services are not configured. Set GEMINI_API_KEY on the server.");
     error.status = 503;
     throw error;
@@ -348,7 +358,7 @@ async function callGemini(model, payload) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY
+        "x-goog-api-key": apiKey
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(120_000)
@@ -362,25 +372,39 @@ async function callGemini(model, payload) {
 async function callChatWithFallback(payload) {
   const models = [...new Set([
     process.env.GEMINI_CHAT_MODEL || "gemini-3.6-flash",
+    ...String(process.env.GEMINI_FALLBACK_MODELS || "").split(",").map(model => model.trim()).filter(Boolean),
     "gemini-3.5-flash-lite"
   ])];
+  const keys = geminiKeys();
+  if (!keys.length) return callGemini(models[0], payload, "");
   let lastError;
 
+  // every model on every key; a key/model that is out of quota is skipped for 60 s
   for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        return await callGemini(model, payload);
-      } catch (error) {
-        lastError = error;
-        const temporary = [408, 429, 500, 502, 503, 504].includes(error.status);
-        if (error.status === 404) break;
-        if (!temporary) throw error;
-        if (attempt === 1) break;
-        await new Promise(resolve => setTimeout(resolve, 250));
+    for (const key of keys) {
+      const id = `${key.slice(-6)}|${model}`;
+      if ((coolDown.get(id) || 0) > Date.now()) continue;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          return await callGemini(model, payload, key);
+        } catch (error) {
+          lastError = error;
+          if (error.status === 429) coolDown.set(id, Date.now() + 60_000);
+          const temporary = [408, 429, 500, 502, 503, 504].includes(error.status);
+          // 404 = model missing, 400/401/403 = this key is bad or blocked: try the next model/key
+          if (error.status === 404 || [400, 401, 403].includes(error.status)) break;
+          if (!temporary) throw error;
+          if (attempt === 1 || error.status === 429) break;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
       }
     }
   }
-  throw lastError || new Error("All configured Gemini chat models are unavailable.");
+  if (!lastError) { // everything was cooling down: try once more, the quota may be back
+    coolDown.clear();
+    return callGemini(models[0], payload, keys[0]);
+  }
+  throw lastError;
 }
 
 function responseParts(data) {

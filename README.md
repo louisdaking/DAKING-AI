@@ -24,6 +24,8 @@ Open [http://localhost:3000](http://localhost:3000). Do not put API keys in brow
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | Yes | — | Google AI Studio API key. Required for chat and image generation. |
+| `GEMINI_API_KEYS` | No | — | Extra keys, comma separated (other Google projects or a key with billing). A key out of quota is skipped for 1 minute. |
+| `GEMINI_FALLBACK_MODELS` | No | — | Extra models tried after `GEMINI_CHAT_MODEL` (every model has its own free quota). |
 | `GEMINI_CHAT_MODEL` | No | `gemini-3.6-flash` | Gemini model used for chat and project analysis. |
 | `CLOUDFLARE_ACCOUNT_ID` | For images | — | Cloudflare account ID. |
 | `CLOUDFLARE_API_TOKEN` | For images | — | API token with Workers AI permission. |
